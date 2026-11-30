@@ -1,0 +1,25 @@
+---
+globs: lib/**/*.ts
+alwaysApply: false
+---
+
+# Shared Library, Pure Helpers & Types (`lib/`)
+
+Keep business math, date handling, CSV parsing, and shared types in `lib/` — never duplicate calculation logic inside UI components.
+
+## Modules
+
+- **`supabase.ts`** — Exports the singleton `supabase` client from `NEXT_PUBLIC_SUPABASE_URL` / `NEXT_PUBLIC_SUPABASE_ANON_KEY`. Imported **only** by `components/api/` files.
+- **`dates.ts`** — Local-calendar helpers (`toLocalDateString`, `parseLocalDate`, `addDaysLocal`, `daysBetweenLocal`, `clampDateLocal`). Always use these for `YYYY-MM-DD` strings — **never** `Date#toISOString().slice(0, 10)`, which shifts dates around evening US time and DST boundaries.
+- **`paycheck.ts`** — Pure paycheck math shared by `AdminPanel` and `Dashboard` (`hourlyGross`, `nightRate`, `computeBreakdown`, `toAllocations`). All paycheck calculation changes go here.
+- **`pace.ts`** — Period pace calculations (`computePeriodPace`: daily safe-to-spend, remaining days, avg daily spend) and `matchesExpenseSearch` (description, category name, amount).
+- **`csv.ts`** — Zero-dependency RFC-4180 CSV parser (`parseCsv`), column auto-detection (`guessColumnMapping`), date/amount parsers (`parseCsvDate`, `parseCsvAmount`), and row mapper (`mapCsvRowsToExpenses`).
+- **`draftStorage.ts`** — Best-effort `sessionStorage` wrapper (`readDraft`, `writeDraft`, `clearDraft`) swallowing quota/private-mode errors.
+- **`themes.ts`** — `THEMES` (10 theme ids + Admin picker swatches), `DEFAULT_THEME` (`"dark"`), `isValidTheme()`. Must stay aligned with `:root[data-theme="..."]` blocks in `app/globals.css`.
+- **`types.ts`** — TypeScript interfaces mirroring `supabase/schema.sql` column-for-column (no codegen). Update both files together whenever columns change:
+  - `Profile` (`id` = `auth.users` id, `email`, `full_name`, `company`, `theme`)
+  - User-owned tables (`user_id: string`, stamped by DB `default auth.uid()`): `PayPeriod` (includes `allocations` JSONB and nullable `day_hours`/`night_hours`), `Category` (`archived` soft-delete), `Expense`, `PaycheckConfig` (`pay_type`, salary/hourly fields, `accounts: Account[]`), `Investment`, `InvestmentPurchase`, `RecurringExpense`.
+
+## Unit Tests
+
+Pure helpers have colocated Vitest suites (`paycheck.test.ts`, `dates.test.ts`, `pace.test.ts`, `csv.test.ts`, `draftStorage.test.ts`). Whenever you modify or add pure logic in `lib/`, update/add tests and run `npm test`.

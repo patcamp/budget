@@ -1,0 +1,41 @@
+---
+globs: components/ui/**/*.tsx
+alwaysApply: false
+---
+
+# UI Components (`components/ui/`)
+
+All components are client components (`"use client"`). Never import `supabase` or `@supabase/supabase-js` types here — all DB and API calls go through `components/api/`.
+
+## Data Flow, Mutations & Notifications
+
+- Reads flow down from `app/(app)/layout.tsx` via `useBudgetData()` in the route pages.
+- Mutations call a function in `components/api/`, show feedback via `useToast()` (`Toast.tsx`, never blocking `alert()`), and invoke `onRefresh` / `onChanged` / `onAdded` → `loadAll()` for a full refetch. No optimistic UI, no local cache patching.
+- Always coerce DB numeric fields with `Number(...)` before arithmetic.
+
+## React Pitfalls
+
+- **Never define components inside another component's body** — they get a new identity every render and React remounts DOM nodes (focused inputs lose focus on every keystroke). Hoist form/row helpers to module scope and pass props explicitly (see `NumField`, `SectionLabel`, `PreviewRow` in `AdminPanel.tsx`).
+- Use stable primitive effect deps when fetching based on lists (e.g., `InvestmentPanel.tsx` uses `tickers.join(",")` for quote fetches to avoid infinite re-renders from array identity churn).
+
+## Locking UX
+
+Locking is DB-enforced by triggers (`enforce_period_lock_periods`, `enforce_period_lock_expenses`), and UI gates exist so users see clean disabled states instead of DB errors. Any new mutation touching a period or its expenses must check `locked` (`activePeriod.is_locked`) and hide or disable mutation controls accordingly. Unlocking happens on the This Period tab.
+
+## Component Contracts to Preserve
+
+- **`Dashboard.tsx`** — "This Period" hub. `selectedPeriodId` and `statementFilter` are controlled props from `app/(app)/page.tsx` (synced to `?period=` / `?category=`). Local state owns `busy`, `statementOpen`, hours editor, CSV import modal, mobile sheet, and shared `useExpenseDraft`.
+  - Surplus hero is `position: sticky` (`top: 8`) so surplus, daily safe-to-spend pace (`lib/pace.ts`), and Lock button stay visible while scrolling.
+  - Summary cards round amounts to whole dollars (`fmt`), while the Spent card intentionally keeps exact cents as a `.metric-card-sub` line (`fmtExact`) — do not remove it.
+  - Hourly users get an inline Hours panel (day/night hours + night rate → `updatePeriodHours`, gated by `locked`; `null` hours display config defaults).
+  - `statementFilter` is owned above `Statement` so the category filter sits in Dashboard's Statement header bar alongside Import CSV and the collapse toggle.
+- **`Statement.tsx`** — Transactions grouped by date (newest first) with per-day subtotals and search (`matchesExpenseSearch`). Supports controlled/uncontrolled filter modes and `noCard` mode. Unlocked rows have inline edit (`✎` → `updateExpense`).
+- **`CategoryTile.tsx`** — Per-category spend card with expandable inline expense list and inline edit. Progress bar caps at `105%`. Receives the full `categories` array so inline edit can reassign an expense's category.
+- **`AddExpenseForm.tsx`** — Controlled draft via `useExpenseDraft` (backed by `lib/draftStorage.ts` in `sessionStorage`) so desktop inline and mobile `layout="stacked"` bottom sheet share one draft that survives app/tab switches; clears draft on successful submit.
+- **`CsvImportModal.tsx`** — Unlocked-period CSV import (file or pasted text) powered by `lib/csv.ts` + `addExpensesBulk`.
+- **`PayPeriodPicker.tsx`** / **`PeriodFilter.tsx`** — Pure presentational pickers (single-select + "New Pay Period" vs. multi-select with Last 3 / Last 6 / All Time presets). No API calls.
+- **`Overview.tsx`** — Read-only multi-period analysis (`selectedIds` controlled from `app/(app)/overview/page.tsx`) with averages, trend chart, over-budget frequency, and CSV export via `useMemo`.
+- **`InvestmentPanel.tsx`** — Mirrors Dashboard/Overview layout: hero + Log a buy CTA (open by default when empty), 3 metric cards, account allocation bar, expandable holding rows (purchase history, undo, remove holding). Logs buys by dollars or shares, prefilling Yahoo quote when available.
+- **`AdminPanel.tsx`** — 6 sub-tabs: **Paycheck** (Salary/Hourly toggle, deductions/taxes/accounts, live preview via `lib/paycheck.ts`), **Pay Periods** (inline edit/delete disabled when locked), **Categories** (add/edit; delete blocked client-side if expenses exist; badge links to Recurring), **Recurring** (templates + one-click seed from Fixed categories), **Profile** (name/company, read-only email), **Theme** (10 palettes from `lib/themes.ts`).
+- **`AuthScreen.tsx`** — Full-page login/register gate rendered by `app/(app)/layout.tsx` when signed out. Register captures name, company, email, password, and optional Salary/Hourly pay metadata for `setupNewUser`. Handles email-confirmation-enabled projects. No auth callbacks — `onAuthChange` in layout picks up the new session.
+- **`Toast.tsx`** / **`LoadingSkeleton.tsx`** — Non-blocking toast provider (`ToastProvider` / `useToast`) and route-aware loading skeletons (`AppLoadingSkeleton`, `AuthBootSkeleton`).

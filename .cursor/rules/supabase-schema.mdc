@@ -1,0 +1,35 @@
+---
+globs: supabase/**/*.sql, lib/types.ts
+alwaysApply: false
+---
+
+# Supabase Schema, RLS & Manual Migrations
+
+`supabase/schema.sql` is the single source of truth for the Postgres schema — there is no ORM or migration runner; SQL is executed manually in the Supabase SQL Editor.
+
+## Authoring Rules
+
+- **Additive changes only:** Never rewrite historical statements in `supabase/schema.sql` that have already run in production. Append new `alter table` / `create table if not exists` / `create or replace` blocks at the bottom with a dated header comment.
+- **Sync TypeScript types:** Update `lib/types.ts` in the same change (exact column names and nullability — there is no schema codegen).
+- **Tell the user what to run:** Whenever you change `supabase/schema.sql`, include the exact new SQL statements for the user to run in their Supabase SQL Editor.
+- **Additive tables in `loadPageData()`:** If adding a brand-new optional table, consider graceful missing-relation handling in `components/api/data.ts` (matching `investment_purchases` / `recurring_expenses`) so deployments before SQL is run don't crash the whole app.
+
+## Tables & Constraints
+
+All user-owned data tables include `user_id uuid not null default auth.uid()` so client inserts never pass `user_id`.
+
+- **`profiles`** — PK `id` references `auth.users`; stores `email`, `full_name`, `company`, `theme`. Auto-created by `on_auth_user_created` trigger from `raw_user_meta_data`.
+- **`pay_periods`** — Pay cycle dates, gross/paycheck/allocations JSONB, `day_hours`/`night_hours` (nullable for salary users), `is_locked`/`locked_at`. Constraint: `unique (user_id, start_date)`.
+- **`categories`** — `budget_per_period`, `is_fixed`, `color`, `sort_order`, `archived` (soft-delete; no un-archive UI), `note`. Constraint: `unique (user_id, name)`.
+- **`expenses`** — FK `pay_period_id` (`ON DELETE CASCADE` — relied on by `deletePayPeriodWithExpenses`), FK `category_id` (`ON DELETE RESTRICT`).
+- **`paycheck_config`** — `unique (user_id)`. Stores `pay_type` (`'salary' | 'hourly'`), salary + hourly fields (`hourly_rate`, `night_diff_type`, `night_diff_value`, `default_day_hours`, `default_night_hours`), deductions, tax percentages, `accounts` JSONB.
+- **`investments`** — Rolled-up holdings (`ticker`, `account`, `shares`, `cost_per_share`). Constraint: `unique (user_id, upper(ticker), account)`. Live prices come from Yahoo Finance, never stored.
+- **`investment_purchases`** — Buy log per holding (`investment_id` FK `ON DELETE CASCADE`, optional `pay_period_id`, `shares`, `price_per_share`, `amount`, `purchased_at`).
+- **`recurring_expenses`** — Per-period templates (`category_id` FK `ON DELETE CASCADE`, `description`, `amount`, `day_offset`, `active`, `sort_order`). Inserted as normal rows in `expenses` when creating a new period.
+
+## Triggers & Security (RLS)
+
+- **RLS on every table:** `using (auth.uid() = user_id) with check (auth.uid() = user_id)` (`profiles` uses `auth.uid() = id`). Without a session, the anon key returns zero rows.
+- **Locking triggers:** `enforce_period_lock_periods` blocks updates/deletes on locked `pay_periods` unless the write unlocks it; `enforce_period_lock_expenses` blocks all writes to a locked period's expenses. Deleting an auth user who owns locked periods fails until periods are unlocked.
+- **Same-owner triggers:** `enforce_expense_ownership` and `enforce_recurring_expense_ownership` reject cross-user foreign keys (`pay_period_id` / `category_id`).
+- **Views:** `category_spend` was dropped (totals are computed client-side). Any future view **must** specify `security_invoker = true` so it respects caller RLS rather than bypassing it as view owner.

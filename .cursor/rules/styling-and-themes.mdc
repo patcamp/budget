@@ -1,0 +1,39 @@
+---
+globs: app/globals.css, app/layout.tsx, components/ui/**/*.tsx, lib/themes.ts, scripts/generate-theme-css.py
+alwaysApply: false
+---
+
+# Styling, Themes & Responsive Classes
+
+Component styling uses inline `style={{...}}` objects (no Tailwind, no CSS modules). `app/globals.css` holds CSS resets, all 10 theme palettes, and shared responsive/pseudo-element classes using a single `720px` mobile breakpoint.
+
+## Theme Custom Properties (Never Hardcode Structural Hex)
+
+The app supports 10 user-selectable themes defined in `app/globals.css` and `lib/themes.ts` (`data-theme` on `<html>`, persisted in `profiles.theme` and cached in `localStorage["budget-theme"]`). Always use CSS custom properties for structural UI colors:
+
+- **Backgrounds:** `var(--bg-page)`, `var(--bg-panel)`, `var(--bg-panel-alt)` (hover/selected fill)
+- **Borders:** `var(--border)`, `var(--border-soft)` (subtle dividers), `var(--border-strong)` (dashed CTAs, hover)
+- **Text:** `var(--text)` / `var(--text-body)` (primary), `var(--text-secondary)` / `var(--text-muted)`, `var(--text-faint)` (least emphasis)
+- **Accent:** `var(--accent)`, `var(--accent-strong)` (button fill), `var(--accent-text)` (foreground on accent fill — never assume `#ffffff`, light/yellow/mint/rose/sunset themes use dark text), `var(--accent-link)`
+- **Semantic surfaces (filled badges/banners/alerts):** `var(--success-bg)` / `var(--success-border)` / `var(--success-text)`, `var(--danger-bg)` / `var(--danger-border)` / `var(--danger-text)`, `var(--warning-bg)` / `var(--warning-border)` / `var(--warning-text)`, plus `var(--purple-text)` and `var(--cyan-text)`
+
+### Literal Hex Exceptions
+
+- **Bare semantic accents** (text/dots with *no* filled background): green `#4ADE80` / `#15803D` (good/locked), red `#F87171` / `#EF4444` (over budget), amber `#FBBF24` (open/in-progress). Use the `--success-*` / `--danger-*` / `--warning-*` tokens whenever adding a filled banner or pill so light themes stay legible.
+- **Category colors:** always come from `category.color` (stored per row in DB), never hardcoded per component.
+
+### Refreshing Theme Palettes
+
+Theme blocks in `app/globals.css` are derived from `@radix-ui/colors` (devDependency only, never imported at runtime). To regenerate palettes after bumping `@radix-ui/colors`, run `python3 scripts/generate-theme-css.py` and review/diff stdout before pasting into `app/globals.css`; keep swatch previews in `lib/themes.ts` in sync.
+
+## Shared Classes in `app/globals.css` (720px Breakpoint)
+
+Reuse existing classes instead of inventing parallel mobile hacks:
+
+- **Navigation:** `.app-shell`, `.desktop-nav`, `.header-tab` (with `data-active="true"`), `.header-user`, `.bottom-nav`. Do **not** set `display`, `borderBottom`, or `color` inline on `.header-tab` Links — inline specificity would override mobile `display: none !important`.
+- **Visibility & touch:** `.hide-mobile`, `.show-mobile`, `.show-mobile-flex`, `.tap-target` (44px mobile touch target; inputs/selects force `font-size: 16px` under 720px to prevent iOS Safari zoom).
+- **This Period:** `.metric-grid` / `.metric-card` / `.metric-card-sub` (3 equal columns + reserved sub-line height for Spent's exact cents); `.expense-sheet` / `.expense-sheet-body` / `.expense-sheet-actions` (scrollable mobile bottom sheet with opaque sticky action bar).
+- **Horizontal scroll tables:** `.scroll-x` > `.scroll-x-content`. Always put trailing right padding on `.scroll-x-content`, not `.scroll-x` (browsers collapse end padding on overflow containers).
+- **Investments:** `.invest-form-grid`, `.invest-account-grid`, `.invest-holding-row` / `.invest-holding-metric` (collapses Value/Return columns under 720px).
+- **Admin:** `.paycheck-grid` (children get `min-width: 0` so wide tables scroll instead of overflowing the viewport); `.admin-table-header` + `.admin-row` with `.periods-columns` / `.categories-columns` / `.recurring-columns` / `.*-edit-columns`. Cells opt into mobile `"label: value"` layout via `data-label="..."`.
+- **Feedback & modals:** `.skeleton-block`, `.toast-stack` / `.toast-item`, `.csv-modal-backdrop` / `.csv-modal` / `.csv-mapping-grid`.

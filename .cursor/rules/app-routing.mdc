@@ -1,0 +1,41 @@
+---
+globs: app/**/*
+alwaysApply: false
+---
+
+# App Router, Layout & API Routes
+
+The `app/` directory is intentionally minimal — client-side data fetching only, no server components for DB reads, and no server actions.
+
+## Root Shell (`app/layout.tsx`)
+
+- Sets `<head>` metadata/viewport and injects `THEME_INIT_SCRIPT` before hydration so `localStorage.getItem("budget-theme")` sets `data-theme` on `<html>` on first paint (prevents a dark-theme flash for returning users).
+- `app/(app)/layout.tsx` keeps both `data-theme` and `localStorage["budget-theme"]` in sync once `profile.theme` loads.
+
+## Authenticated Layout (`app/(app)/layout.tsx`)
+
+- Single data-fetching entry point for all 4 routes (`/`, `/overview`, `/investments`, `/admin`).
+- Auth gate: `getSession()` on mount + `onAuthChange` subscription. `authReady` prevents flashing `AuthScreen` while `localStorage` is checked.
+- Refs to preserve:
+  - `loadGen` — increments on every auth change / load start so slow in-flight fetches cannot overwrite state after sign-out or user switch.
+  - `loadedForUserId` — skips full loading remount on same-user session churn (e.g., `TOKEN_REFRESHED` when switching back from another app) so active form drafts stay mounted.
+- Onboarding: when `paycheckConfig`, `categories`, or `payPeriods` are missing, calls idempotent `setupNewUser()` from signup `user_metadata` and refetches.
+- `loadAll` stays wrapped in `useCallback` (it is a `useEffect` dependency).
+- All 8 queries run inside `loadPageData()` in `components/api/data.ts` — never inline queries in the layout.
+- Keep loading (`AppLoadingSkeleton` inside the nav shell) and error UI at the layout level. Preserve the raw Supabase error + env-var/schema hint in the error view (most common fresh-setup failure).
+- Expose data + `onRefresh: loadAll` via `useBudgetData()`, wrapped in `ToastProvider`. Signing out must clear all data state.
+
+## Route Pages & URL Query-Param Filters
+
+- `(app)/page.tsx` (`/`), `(app)/overview/page.tsx` (`/overview`), `(app)/investments/page.tsx` (`/investments`), `(app)/admin/page.tsx` (`/admin`) are thin wrappers that read `useBudgetData()` and render the tab component.
+- **`/` (`ThisPeriodPage`):** syncs `?period=<id>` (defaults to latest period if missing/invalid) and `?category=<id>` (defaults to `"all"` if missing/unknown) as controlled props to `Dashboard`. Rewrites invalid params out of the URL.
+- **`/overview` (`OverviewPage`):** syncs `?periods=id1,id2,...` (absent param defaults to *all* periods; explicit empty selection is represented as `?periods=` so it is distinct from "no filter set") as controlled `selectedIds` to `Overview`. Strips stale ids after deletes.
+- Both pages use `router.replace` (not `router.push`) so filter tweaks don't pollute browser history; only tab `<Link>` clicks push history entries.
+
+## Quotes Proxy (`app/api/quotes/route.ts`)
+
+- `runtime = "nodejs"` route handling `GET /api/quotes?symbols=VOO,AAPL,...` (called via `components/api/quotes.ts`).
+- Requires a valid Supabase Bearer token (`supabase.auth.getUser(token)` → `401` if invalid/missing).
+- Deduplicates, uppercases, and caps requests at `MAX_SYMBOLS = 20`.
+- Uses `yahoo-finance2` v3 (`new YahooFinanceClass({ suppressNotices: ["yahooSurvey"] })`) with `{ validateResult: false }` so mutual funds (e.g., `FXAIX`, `VTSAX`) don't fail strict schema validation.
+- Returns `{ price, name, changePercent, ok }` per symbol; sets `ok: false` on lookup failure or non-positive price so UI displays an error rather than `$0`.
