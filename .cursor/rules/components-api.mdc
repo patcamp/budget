@@ -1,0 +1,31 @@
+---
+globs: components/api/**/*.ts
+alwaysApply: false
+---
+
+# Supabase API Layer (`components/api/`)
+
+All database and server-route access lives here. Files are flat, pure TypeScript (no JSX, no React imports) and **must not import from each other**.
+
+## Conventions
+
+- **Never send `user_id` in insert payloads** — every user-owned table defaults `user_id` to `auth.uid()` and enforces ownership via RLS.
+- **Return shape:** return `string | null` (error message or `null` on success) or a typed result object with an `error: string | null` field.
+- **Locked periods:** any bulk update on `pay_periods` must filter `.eq("is_locked", false)` — DB triggers (`enforce_period_lock_periods`) reject writes to locked periods and will fail the whole statement otherwise.
+- **Local dates:** use `lib/dates.ts` helpers for any `YYYY-MM-DD` generation or arithmetic.
+
+## Domain Files
+
+| File | Responsibility |
+|------|----------------|
+| `data.ts` | `loadPageData()` — 8 parallel queries (`pay_periods`, `categories` with `archived = false`, `expenses`, `paycheck_config`, `investments`, `investment_purchases`, `recurring_expenses`, `profiles`). Treats missing-relation errors on additive tables (`investment_purchases`, `recurring_expenses`) as empty arrays so older DBs still load. |
+| `auth.ts` | `signIn`, `signUp` (attaches name/company + pay setup as `user_metadata`), `signOut`, `getSession`, `onAuthChange`, `getProfile`, `updateProfile`. Re-exports `AuthSession` so UI never imports `@supabase/supabase-js`. |
+| `onboarding.ts` | `setupNewUser(pay)` — idempotent first-login seed (starter categories, `paycheck_config`, first 14-day period with `addDaysLocal(start, 13)`). Coalesces concurrent calls via `setupInFlight` and ignores unique violations from races. |
+| `dashboard.ts` | `togglePeriodLock`, `createPayPeriod` (copies hours from active period, computes local dates via `lib/dates.ts`, auto-inserts active `recurring_expenses`), `createFirstPayPeriod`, `updatePeriodHours` (recomputes gross/paycheck/allocations via `lib/paycheck.ts`). |
+| `expenses.ts` | `addExpense`, `addExpensesBulk` (chunked inserts for CSV import), `updateExpense`, `deleteExpense`. |
+| `recurring.ts` | `addRecurringExpense`, `addRecurringExpensesBulk`, `updateRecurringExpense`, `deleteRecurringExpense`. |
+| `investments.ts` | `logInvestmentBuy` (inserts `investment_purchases` row and merges into ticker+account holding with weighted avg cost), `deleteInvestmentPurchase` (reverses purchase out of holding), `deleteInvestment`. |
+| `quotes.ts` | `fetchQuotes(symbols)` — sends the current session's Bearer token to `/api/quotes`. |
+| `periods.ts` | `updatePayPeriod`, `deletePayPeriodWithExpenses` (single delete — `expenses.pay_period_id` has `ON DELETE CASCADE`). |
+| `categories.ts` | `addCategory`, `updateCategory`, `deleteCategory`. |
+| `admin.ts` | `upsertPaycheckConfig`, `applyConfigToOpenPeriods` (salary bulk-set on unlocked periods), `applyHourlyConfigToOpenPeriods` (recomputes each unlocked period from its own `day_hours`/`night_hours`, falling back to config defaults only when `null` — never overwrites custom hours). |
