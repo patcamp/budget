@@ -300,9 +300,12 @@ export default function Dashboard({
 
         {activePeriod && (
           <>
-            {/* SURPLUS HERO — primary mobile answer: can I spend? */}
+            {/* SURPLUS HERO — primary mobile answer: can I spend? Pinned while scrolling. */}
             <div
               style={{
+                position: "sticky",
+                top: 8,
+                zIndex: 30,
                 background: surplus >= 0 ? "var(--success-bg)" : "var(--danger-bg)",
                 border: `1px solid ${surplus >= 0 ? "var(--success-border)" : "var(--danger-border)"}`,
                 borderRadius: 14,
